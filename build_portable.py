@@ -83,6 +83,9 @@ def _resolve_libmpv_binary() -> tuple[Path, str]:
         Path("/usr/lib/aarch64-linux-gnu/libmpv.so.2"),
         Path("/usr/lib64/libmpv.so.2"),
         Path("/usr/lib/libmpv.so.2"),
+        Path("/usr/lib/x86_64-linux-gnu/libmpv.so.1"),
+        Path("/usr/lib/aarch64-linux-gnu/libmpv.so.1"),
+        Path("/usr/lib/x86_64-linux-gnu/libmpv.so"),
     ]
     for p in search_paths:
         if p.exists():

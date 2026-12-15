@@ -10,6 +10,11 @@ on:
         description: "Existing GitHub Release tag to attach portable .zip bundles to (e.g. v0.1.0)"
         required: false
         default: "v0.1.0"
+      overwrite_existing:
+        description: "Rebuild and overwrite OS portable .zip assets that are already attached to the release"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,45 +29,14 @@ jobs:
             label: Windows-x64
           - os: macos-latest
             label: macOS-arm64
-          - os: ubuntu-22.04
+          - os: ubuntu-latest
             label: Linux-x64
 
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install system dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libmpv2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 zip
-
-      - name: Install system dependencies (macOS)
-        if: runner.os == 'macOS'
-        run: brew install mpv
-
-      - name: Install Python dependencies & PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install . pyinstaller
-
-      - name: Build portable .zip bundle
-        run: python build_portable.py
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SmoothVideo-${{ matrix.label }}
-          path: dist/SmoothVideo-*.zip
-
-      - name: Attach portable .zip to GitHub Release
+      - name: Check if portable .zip already exists on release
+        id: check_existing
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -72,6 +46,62 @@ jobs:
           else
             TAG="${{ inputs.release_tag }}"
           fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          ASSET_NAME="SmoothVideo-${{ matrix.label }}.zip"
+          if [[ "${{ inputs.overwrite_existing }}" != "true" ]] && [[ -n "${TAG}" ]]; then
+            EXISTING=$(gh release view "${TAG}" --json assets --jq ".assets[].name" 2>/dev/null || true)
+            if echo "${EXISTING}" | grep -Fxq "${ASSET_NAME}"; then
+              echo "Asset ${ASSET_NAME} is already attached to ${TAG}; skipping rebuild."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.check_existing.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        if: steps.check_existing.outputs.skip != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies (Linux)
+        if: steps.check_existing.outputs.skip != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv2 libmpv-dev libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 zip
+
+      - name: Install system dependencies (macOS)
+        if: steps.check_existing.outputs.skip != 'true' && runner.os == 'macOS'
+        run: brew install mpv
+
+      - name: Install Python dependencies & PyInstaller
+        if: steps.check_existing.outputs.skip != 'true'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pyinstaller
+
+      - name: Build portable .zip bundle
+        if: steps.check_existing.outputs.skip != 'true'
+        run: python build_portable.py
+
+      - name: Upload workflow artifact
+        if: steps.check_existing.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmoothVideo-${{ matrix.label }}
+          path: dist/SmoothVideo-*.zip
+
+      - name: Attach portable .zip to GitHub Release
+        if: steps.check_existing.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${{ steps.check_existing.outputs.tag }}"
           if [[ -n "${TAG}" ]]; then
             gh release view "${TAG}" >/dev/null 2>&1 || gh release create "${TAG}" --generate-notes
             gh release upload "${TAG}" dist/SmoothVideo-*.zip --clobber
