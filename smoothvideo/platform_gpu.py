@@ -40,6 +40,7 @@ def build_platform_mpv_options() -> dict[str, object]:
     if sys.platform == "win32":
         opts["gpu_api"] = "d3d11"
         opts["swapchain_depth"] = 2
+        opts["target_colorspace_hint"] = "yes"
         if has_nvidia_gpu():
             opts["d3d11_adapter"] = "NVIDIA"
             opts["msg_level"] = "d3d11vpp=v"

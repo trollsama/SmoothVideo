@@ -8,13 +8,16 @@ A fast, lightweight cross-platform desktop media player (**Windows**, **Linux**,
 
 ## Features
 
-- **Independent Real-Time Frame Interpolation (`vo=gpu-next`)**:
+- **Independent Real-Time Frame Interpolation & Smoothness Profiles (`vo=gpu-next`)**:
   - **OFF**: Native source cadence synced to audio (`video-sync=audio`).
-  - **60fps**: Fast non-AI GPU temporal interpolation targeting 60fps (`display-resample`, `tscale=oversample`, `display-fps-override=60`).
-  - **VSync (Native Hz)**: Locks temporal GPU interpolation 1:1 to your active display's hardware VSync clock (e.g., 120Hz, 144Hz, 165Hz, 240Hz) with zero VSync jitter and automatic multi-monitor refresh adaptation.
+  - **60fps (`Crisp` / `Balanced` / `Fluid`)**: Fast non-AI GPU temporal interpolation targeting 60fps with selectable temporal kernels (`oversample`, `mitchell`, `linear`).
+  - **VSync Native Hz (`Crisp` / `Balanced` / `Fluid`)**: Locks temporal GPU interpolation 1:1 to your active display's hardware VSync clock (e.g., 120Hz, 144Hz, 165Hz, 240Hz) with zero VSync jitter and selectable smoothness profiles.
 - **Independent Real-Time 1440p & 4K GPU Upscaling**:
-  - **1440p / 4K FSR (`EASU + RCAS`)**: Self-contained two-pass GLSL shaders (12-tap edge-adaptive directional upsampling + contrast-adaptive anti-ringing sharpening) that run across **all** GPUs (NVIDIA, AMD, Intel, Apple Silicon) on Windows, Linux, and macOS at < 1.5 ms/frame.
+  - **1440p / 4K FSR (`EASU + RCAS`)**: Self-contained two-pass GLSL shaders (12-tap edge-adaptive directional upsampling + contrast-adaptive anti-ringing sharpening) across all GPUs on Windows, Linux, and macOS.
+  - **1440p / 4K Anime4K (`Line Restore + Directional Upscale`)**: Multi-pass Sobel gradient line-thinning, halo deblurring, and cel-shaded bilateral polish specifically tuned for 2D animation & anime across all GPUs.
   - **1440p / 4K RTX Tensor (`NVIDIA RTX VSR`)**: Zero-copy Direct3D 11 (`d3d11vpp`) hardware Tensor-Core upscaling & compression artifact removal on Windows NVIDIA RTX GPUs.
+- **NVIDIA RTX Video HDR (`H`)**: 1-click SDR → 10-bit HDR10 (`BT.2020 PQ`) Tensor tone-expansion on Windows NVIDIA RTX GPUs (works independently with any upscaler or interpolation preset).
+- **SVP-Style Split-Screen Comparison (`D`)**: Live vertical Before/After split-screen demo mode (`Left: Original | Right: Enhanced`).
 - **Zero-Copy Hardware Decoding (`hwdec=auto-safe`)**:
   - **Windows**: `d3d11va` (`vo=gpu-next`, `d3d11`)
   - **Linux**: `vaapi` (AMD/Intel) & `nvdec` (NVIDIA) on X11 and Wayland (`vo=gpu-next`, Vulkan/OpenGL)
@@ -92,9 +95,11 @@ smoothvideo path/to/video.mp4 --interp vsync --upscale rtx_4k --stats
 | Flag | Values | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `file` | path | *(none)* | Optional local video file (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`) |
-| `--interp` | `off`, `60fps`, `vsync` | `60fps` | Initial GPU frame interpolation mode |
+| `--interp` | `off`, `60fps_crisp`, `60fps_balanced`, `60fps_fluid`, `vsync_crisp`, `vsync_balanced`, `vsync_fluid` | `60fps_crisp` | Initial GPU frame interpolation & smoothness profile |
 | `--no-interp` | *(flag)* | `False` | Shortcut to start with frame interpolation turned `OFF` |
-| `--upscale` | `off`, `fsr_1440p`, `fsr_4k`, `rtx_1440p`, `rtx_4k` | `off` | Initial GPU upscaling mode (`rtx_*` available on Windows NVIDIA RTX GPUs) |
+| `--upscale` | `off`, `fsr_1440p`, `fsr_4k`, `anime4k_1440p`, `anime4k_4k`, `rtx_1440p`, `rtx_4k` | `off` | Initial GPU upscaling mode (`rtx_*` on Windows NVIDIA RTX GPUs) |
+| `--rtx-hdr` | *(flag)* | `False` | Enable NVIDIA RTX Video HDR (`SDR -> 10-bit HDR10 PQ`) on startup |
+| `--demo` | *(flag)* | `False` | Enable SVP-style split-screen Before/After comparison on startup |
 | `--stats` | *(flag)* | `False` | Start with the on-screen GPU FPS/Stats HUD enabled |
 
 ### Keyboard Shortcuts
@@ -103,8 +108,10 @@ smoothvideo path/to/video.mp4 --interp vsync --upscale rtx_4k --stats
 | :--- | :--- |
 | `Ctrl + O` | Open video file |
 | `Space` / Single-Click | Play / Pause |
-| `I` | Cycle FPS Interpolation mode (`OFF` → `60fps` → `VSync`) |
-| `U` | Cycle GPU Upscale mode |
+| `I` | Cycle FPS Interpolation & Smoothness profile |
+| `U` | Cycle GPU Upscale mode (`OFF` / `FSR` / `Anime4K` / `RTX Tensor`) |
+| `H` | Toggle NVIDIA RTX Video HDR (`SDR -> HDR10 PQ`, Windows RTX) |
+| `D` | Toggle SVP-style vertical Split-Screen Comparison (`Original | Enhanced`) |
 | `S` | Toggle on-screen `FPS / Stats` telemetry overlay |
 | `F` / `F11` / Double-Click | Toggle Fullscreen (`Esc` exits) |
 | `Left` / `Right` | Seek -5s / +5s |

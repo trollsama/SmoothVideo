@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smoothvideo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Fast, lightweight cross-platform desktop media player with real-time 60fps/VSync GPU interpolation and 1440p/4K FSR & NVIDIA RTX Tensor upscaling."
 readme = "README.md"
 license = "MIT"
