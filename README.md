@@ -1,0 +1,113 @@
+# SmoothVideo
+
+A fast, lightweight cross-platform desktop media player (**Windows**, **Linux**, and **macOS**) built with **PyQt6** and **libmpv** (`python-mpv`). SmoothVideo interpolates 24fps/30fps video to **60fps** or your display's **native VSync refresh rate** (120Hz / 144Hz / 165Hz / 240Hz) in real time on the GPU, with independent **1440p & 4K GPU upscaling** via custom **FSR (`EASU + RCAS`)** shaders and **NVIDIA RTX Video Super Resolution (Tensor Cores)**.
+
+---
+
+## Features
+
+- **Independent Real-Time Frame Interpolation (`vo=gpu-next`)**:
+  - **OFF**: Native source cadence synced to audio (`video-sync=audio`).
+  - **60fps**: Fast non-AI GPU temporal interpolation targeting 60fps (`display-resample`, `tscale=oversample`, `display-fps-override=60`).
+  - **VSync (Native Hz)**: Locks temporal GPU interpolation 1:1 to your active display's hardware VSync clock (e.g., 120Hz, 144Hz, 165Hz, 240Hz) with zero VSync jitter and automatic multi-monitor refresh adaptation.
+- **Independent Real-Time 1440p & 4K GPU Upscaling**:
+  - **1440p / 4K FSR (`EASU + RCAS`)**: Self-contained two-pass GLSL shaders (12-tap edge-adaptive directional upsampling + contrast-adaptive anti-ringing sharpening) that run across **all** GPUs (NVIDIA, AMD, Intel, Apple Silicon) on Windows, Linux, and macOS at < 1.5 ms/frame.
+  - **1440p / 4K RTX Tensor (`NVIDIA RTX VSR`)**: Zero-copy Direct3D 11 (`d3d11vpp`) hardware Tensor-Core upscaling & compression artifact removal on Windows NVIDIA RTX GPUs.
+- **Zero-Copy Hardware Decoding (`hwdec=auto-safe`)**:
+  - **Windows**: `d3d11va` (`vo=gpu-next`, `d3d11`)
+  - **Linux**: `vaapi` (AMD/Intel) & `nvdec` (NVIDIA) on X11 and Wayland (`vo=gpu-next`, Vulkan/OpenGL)
+  - **macOS**: `videotoolbox` on Apple Silicon & Intel (`vo=gpu-next`, Metal/OpenGL)
+- **Broad Codec & HDR Support**: Plays H.264, HEVC/H.265 (8/10/12-bit), AV1, VP9, VVC/H.266, ProRes, HDR10/HLG/Dolby Vision (real-time `libplacebo` tone-mapping), AAC, Opus, FLAC, AC-3/E-AC-3, TrueHD, DTS, and ASS/SRT/PGS subtitles.
+- **Live On-Screen GPU Telemetry (`FPS / Stats`)**: Toggleable GPU OSD HUD displaying output FPS, active upscaler & shader pass time, source stream specs, `vo`/`hwdec` pipeline, VSync rate, A-V sync offset, and dropped frames.
+
+---
+
+## Installation
+
+### 1. Native `libmpv` Prerequisite
+
+- **Windows**:
+  - `libmpv-2.dll.zip` is bundled directly in the repository (and raw `libmpv-2.dll` is attached to GitHub Releases). SmoothVideo automatically unpacks `libmpv-2.dll` on first launch (or downloads the latest AVX2 build via `python setup_libmpv.py` if missing).
+- **Linux**:
+  ```bash
+  # Ubuntu / Debian
+  sudo apt install libmpv2
+
+  # Fedora
+  sudo dnf install mpv-libs
+
+  # Arch Linux
+  sudo pacman -S mpv
+  ```
+- **macOS** (Apple Silicon & Intel):
+  ```bash
+  brew install mpv
+  ```
+
+### 2. Install Python Package
+
+Requires **Python 3.10+**:
+
+```bash
+git clone https://github.com/trollsama/SmoothVideo.git
+cd SmoothVideo
+pip install .
+```
+
+*(Or install dependencies directly without installing the CLI script: `pip install -r requirements.txt`.)*
+
+---
+
+## Usage
+
+Launch the desktop GUI via the installed `smoothvideo` command (or `python player.py`):
+
+```bash
+# Open empty player window (drag-and-drop or click Open File)
+smoothvideo
+
+# Play a file immediately with VSync interpolation, 4K upscaling, and live Stats HUD
+smoothvideo path/to/video.mkv --interp vsync --upscale fsr_4k --stats
+
+# On Windows with an NVIDIA RTX GPU (Tensor Core RTX Video Super Resolution)
+smoothvideo path/to/video.mp4 --interp vsync --upscale rtx_4k --stats
+```
+
+### CLI Options
+
+| Flag | Values | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `file` | path | *(none)* | Optional local video file (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`) |
+| `--interp` | `off`, `60fps`, `vsync` | `60fps` | Initial GPU frame interpolation mode |
+| `--no-interp` | *(flag)* | `False` | Shortcut to start with frame interpolation turned `OFF` |
+| `--upscale` | `off`, `fsr_1440p`, `fsr_4k`, `rtx_1440p`, `rtx_4k` | `off` | Initial GPU upscaling mode (`rtx_*` available on Windows NVIDIA RTX GPUs) |
+| `--stats` | *(flag)* | `False` | Start with the on-screen GPU FPS/Stats HUD enabled |
+
+### Keyboard Shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `Ctrl + O` | Open video file |
+| `Space` / Single-Click | Play / Pause |
+| `I` | Cycle FPS Interpolation mode (`OFF` → `60fps` → `VSync`) |
+| `U` | Cycle GPU Upscale mode |
+| `S` | Toggle on-screen `FPS / Stats` telemetry overlay |
+| `F` / `F11` / Double-Click | Toggle Fullscreen (`Esc` exits) |
+| `Left` / `Right` | Seek -5s / +5s |
+| `Up` / `Down` / Mouse Wheel | Adjust Volume ±5% |
+| `M` | Mute / Unmute |
+
+---
+
+## NVIDIA RTX Video Super Resolution Note (Windows)
+
+To ensure NVIDIA's display driver engages Tensor Cores when **`Upscale: 1440p (RTX Tensor)`** or **`Upscale: 4K (RTX Tensor)`** is selected:
+1. Open **NVIDIA App → System → Video** (or *NVIDIA Control Panel → Adjust video image settings → RTX Video Enhancement*).
+2. Enable **Super Resolution** (set Quality to `3` or `4` for maximum sharpness).
+3. On RTX laptops, ensure AC power is connected (NVIDIA disables Tensor VSR on battery power; use **`1440p (FSR)`** or **`4K (FSR)`** when unplugged for ultra-low battery draw).
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

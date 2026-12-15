@@ -1,0 +1,25 @@
+# Local test media
+sample.mp4
+
+# Unpacked Windows DLL (libmpv-2.dll.zip is bundled in git under 50 MB and auto-extracted)
+libmpv-2.dll
+
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+
+# Packaging & build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
