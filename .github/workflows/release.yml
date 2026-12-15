@@ -49,7 +49,7 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           ASSET_NAME="SmoothVideo-${{ matrix.label }}.zip"
           if [[ "${{ inputs.overwrite_existing }}" != "true" ]] && [[ -n "${TAG}" ]]; then
-            EXISTING=$(gh release view "${TAG}" --json assets --jq ".assets[].name" 2>/dev/null || true)
+            EXISTING=$(gh release view "${TAG}" --json assets --jq ".assets[].name" 2>/dev/null | tr -d '\r' || true)
             if echo "${EXISTING}" | grep -Fxq "${ASSET_NAME}"; then
               echo "Asset ${ASSET_NAME} is already attached to ${TAG}; skipping rebuild."
               echo "skip=true" >> "$GITHUB_OUTPUT"
