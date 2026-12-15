@@ -39,9 +39,9 @@ jobs:
       - name: Build Release ARM64 APK
         working-directory: android
         run: |
-          if [[ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]]; then
-            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          fi
+          SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMGR}" --licenses >/dev/null 2>&1 || true
+          "${SDKMGR}" "platforms;android-37"
           gradle assembleRelease --no-daemon --max-workers=2 --stacktrace
           cp app/build/outputs/apk/release/app-release.apk ../SmoothVideo-Android-arm64.apk
           ls -lh ../SmoothVideo-Android-arm64.apk
