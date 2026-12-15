@@ -7,7 +7,7 @@ import locale
 import sys
 from pathlib import Path
 
-from smoothvideo.mpv_loader import PACKAGE_DIR, REPO_ROOT, import_mpv, prepare_qt_platform_env
+from smoothvideo.mpv_loader import PACKAGE_DIR, REPO_ROOT, get_shaders_dir, import_mpv, prepare_qt_platform_env
 from smoothvideo.platform_gpu import (
     build_platform_mpv_options,
     gpu_api_display_name,
@@ -185,7 +185,7 @@ class SmoothVideoPlayer(QMainWindow):
         "4k": "fsr_4k",
     }
 
-    SHADERS_DIR = PACKAGE_DIR / "shaders"
+    SHADERS_DIR = get_shaders_dir()
     SHADER_1440P = SHADERS_DIR / "upscale_1440p.glsl"
     SHADER_4K = SHADERS_DIR / "upscale_4k.glsl"
     CHEVRON_SVG = (SHADERS_DIR / "chevron_down.svg").as_posix()

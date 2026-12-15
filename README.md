@@ -24,7 +24,19 @@ A fast, lightweight cross-platform desktop media player (**Windows**, **Linux**,
 
 ---
 
-## Installation
+## Download Portable App (No Python Required)
+
+Don't want to install Python or any dependencies? Download the self-contained **portable `.zip`** for your OS directly from **[GitHub Releases](https://github.com/trollsama/SmoothVideo/releases/latest)**:
+
+- **Windows (`SmoothVideo-Windows-x64.zip`)**: Unzip anywhere and double-click **`SmoothVideo.exe`** (`libmpv-2.dll`, Python, PyQt6, and GLSL shaders are all built in).
+- **macOS (`SmoothVideo-macOS-arm64.zip`)**: Unzip and open **`SmoothVideo.app`**.
+- **Linux (`SmoothVideo-Linux-x64.zip`)**: Unzip and run **`./SmoothVideo/SmoothVideo`**.
+
+*(To build a portable `.zip` yourself from source on any OS: `pip install . pyinstaller && python build_portable.py`.)*
+
+---
+
+## Run from Source (Python Installation)
 
 ### 1. Native `libmpv` Prerequisite
 

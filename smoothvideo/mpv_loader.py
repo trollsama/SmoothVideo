@@ -1,4 +1,4 @@
-"""Cross-platform libmpv discovery and environment bootstrapper (Windows, Linux, macOS)."""
+"""Cross-platform libmpv discovery and environment bootstrapper (Windows, Linux, macOS & frozen PyInstaller bundles)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,36 @@ _DLL_HANDLES: list[object] = []
 _BOOTSTRAPPED = False
 
 
+def is_frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def frozen_bundle_dirs() -> list[Path]:
+    """Return candidate directories inside a PyInstaller portable bundle."""
+    dirs: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        dirs.append(Path(meipass))
+    if is_frozen():
+        exe_dir = Path(sys.executable).resolve().parent
+        if exe_dir not in dirs:
+            dirs.append(exe_dir)
+        # macOS .app bundle Frameworks dir (Contents/Frameworks)
+        frameworks = exe_dir.parent / "Frameworks"
+        if frameworks.is_dir() and frameworks not in dirs:
+            dirs.append(frameworks)
+    return dirs
+
+
+def get_shaders_dir() -> Path:
+    """Resolve the bundled shaders directory in both source checkouts and PyInstaller builds."""
+    for d in frozen_bundle_dirs():
+        candidate = d / "smoothvideo" / "shaders"
+        if candidate.is_dir():
+            return candidate
+    return PACKAGE_DIR / "shaders"
+
+
 def prepare_qt_platform_env() -> None:
     """Configure platform environment variables before QApplication is created."""
     os.environ.setdefault("LC_NUMERIC", "C")
@@ -25,8 +55,20 @@ def prepare_qt_platform_env() -> None:
             os.environ["QT_QPA_PLATFORM"] = "xcb"
 
 
+def _patch_find_library_for_mpv(resolved_lib_path: Path) -> None:
+    orig_find = ctypes.util.find_library
+    resolved_str = str(resolved_lib_path)
+
+    def _patched_find_library(name: str) -> str | None:
+        if name in ("mpv", "libmpv", "mpv-2", "mpv.2", "libmpv-2.dll"):
+            return resolved_str
+        return orig_find(name)
+
+    ctypes.util.find_library = _patched_find_library
+
+
 def _bootstrap_windows() -> None:
-    candidate_dirs = [REPO_ROOT, PACKAGE_DIR, Path.cwd()]
+    candidate_dirs = frozen_bundle_dirs() + [REPO_ROOT, PACKAGE_DIR, Path.cwd()]
     found_dir: Path | None = None
 
     for d in candidate_dirs:
@@ -47,7 +89,8 @@ def _bootstrap_windows() -> None:
     if found_dir is None and not ctypes.util.find_library("mpv-2") and not shutil.which("libmpv-2.dll"):
         from smoothvideo.win_libmpv import ensure_libmpv
 
-        target = REPO_ROOT if os.access(REPO_ROOT, os.W_OK) else (Path.home() / ".cache" / "smoothvideo")
+        base_target = Path(sys.executable).resolve().parent if is_frozen() else REPO_ROOT
+        target = base_target if os.access(base_target, os.W_OK) else (Path.home() / ".cache" / "smoothvideo")
         ensure_libmpv(target)
         found_dir = target
 
@@ -56,18 +99,21 @@ def _bootstrap_windows() -> None:
         os.environ["PATH"] = dir_str + os.pathsep + os.environ.get("PATH", "")
         if hasattr(os, "add_dll_directory"):
             _DLL_HANDLES.append(os.add_dll_directory(dir_str))
+        dll_file = found_dir / "libmpv-2.dll"
+        if dll_file.is_file():
+            _patch_find_library_for_mpv(dll_file)
 
 
 def _bootstrap_macos() -> None:
-    """Ensure Homebrew (Apple Silicon & Intel) and MacPorts libmpv paths are discoverable."""
-    search_dirs = [
+    """Discover bundled (.app / _internal) or Homebrew/MacPorts libmpv on macOS."""
+    search_dirs = frozen_bundle_dirs() + [
         Path("/opt/homebrew/lib"),
         Path("/usr/local/lib"),
         Path("/opt/local/lib"),
     ]
     found_dylib: Path | None = None
     for d in search_dirs:
-        for name in ("libmpv.dylib", "libmpv.2.dylib"):
+        for name in ("libmpv.2.dylib", "libmpv.dylib"):
             candidate = d / name
             if candidate.exists():
                 found_dylib = candidate
@@ -79,15 +125,18 @@ def _bootstrap_macos() -> None:
             break
 
     if found_dylib is not None:
-        orig_find = ctypes.util.find_library
+        _patch_find_library_for_mpv(found_dylib)
 
-        def _patched_find_library(name: str) -> str | None:
-            res = orig_find(name)
-            if res is None and name in ("mpv", "libmpv", "mpv.2"):
-                return str(found_dylib)
-            return res
 
-        ctypes.util.find_library = _patched_find_library
+def _bootstrap_linux() -> None:
+    """Discover bundled (_internal) libmpv.so.2 first when running as a portable Linux bundle."""
+    for d in frozen_bundle_dirs():
+        for candidate in sorted(d.glob("libmpv.so*")):
+            if candidate.is_file():
+                ld_path = os.environ.get("LD_LIBRARY_PATH", "")
+                os.environ["LD_LIBRARY_PATH"] = f"{d}:{ld_path}" if ld_path else str(d)
+                _patch_find_library_for_mpv(candidate)
+                return
 
 
 def _install_hint() -> str:
@@ -100,7 +149,7 @@ def _install_hint() -> str:
             "  Fedora          : sudo dnf install mpv-libs\n"
             "  Arch Linux      : sudo pacman -S mpv"
         )
-    return "Windows: Run `python setup_libmpv.py` or place `libmpv-2.dll` in the project folder."
+    return "Windows: Run `python setup_libmpv.py` or place `libmpv-2.dll` next to SmoothVideo.exe."
 
 
 def import_mpv():
@@ -112,6 +161,8 @@ def import_mpv():
             _bootstrap_windows()
         elif sys.platform == "darwin":
             _bootstrap_macos()
+        elif sys.platform.startswith("linux"):
+            _bootstrap_linux()
         _BOOTSTRAPPED = True
 
     try:
