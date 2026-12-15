@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "org.smoothvideo.android"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "org.smoothvideo.android"
