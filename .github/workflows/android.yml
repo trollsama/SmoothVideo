@@ -41,7 +41,7 @@ jobs:
         run: |
           SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${SDKMGR}" --licenses >/dev/null 2>&1 || true
-          "${SDKMGR}" "platforms;android-37"
+          "${SDKMGR}" "platforms;android-36"
           gradle assembleRelease --no-daemon --max-workers=2 --stacktrace
           cp app/build/outputs/apk/release/app-release.apk ../SmoothVideo-Android-arm64.apk
           ls -lh ../SmoothVideo-Android-arm64.apk

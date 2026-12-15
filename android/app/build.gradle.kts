@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "org.smoothvideo.android"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "org.smoothvideo.android"
@@ -55,7 +55,7 @@ android {
 }
 
 dependencies {
-    implementation("dev.jdtech.mpv:libmpv:1.1.0")
+    implementation("dev.jdtech.mpv:libmpv:1.0.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
