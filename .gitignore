@@ -18,6 +18,10 @@ dist/
 *.spec
 *.egg-info/
 .eggs/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 
 # OS & editor files
 .DS_Store

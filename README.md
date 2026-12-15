@@ -1,6 +1,6 @@
 # SmoothVideo
 
-A fast, lightweight cross-platform desktop media player (**Windows**, **Linux**, and **macOS**) built with **PyQt6** and **libmpv** (`python-mpv`). SmoothVideo interpolates 24fps/30fps video to **60fps** or your display's **native VSync refresh rate** (120Hz / 144Hz / 165Hz / 240Hz) in real time on the GPU, with independent **1440p & 4K GPU upscaling** via custom **FSR (`EASU + RCAS`)** shaders and **NVIDIA RTX Video Super Resolution (Tensor Cores)**.
+A fast, lightweight cross-platform media player (**Windows**, **Linux**, **macOS**, and **Android**) built with **libmpv** (`PyQt6` on desktop, `Kotlin + Jetpack Compose` on Android). SmoothVideo interpolates 24fps/30fps video to **60fps** or your display's **native VSync refresh rate** (90Hz / 120Hz / 144Hz / 165Hz / 240Hz) in real time on the GPU, with independent **1440p & 4K GPU upscaling** via **Qualcomm Snapdragon SGSR**, **FSR (`EASU + RCAS`)**, **Anime4K**, and **NVIDIA RTX Video Super Resolution (Tensor Cores)**.
 
 > **Note / Built with Antigravity:** Every line of code and GLSL shader in this repository was built using **[Google Antigravity](https://antigravity.google)**. I'm an enthusiast—not a professional software developer—who simply wanted a minimal, free, open-source 60fps / high-refresh media player alternative in the spirit of SVP (SmoothVideo Project) without heavy bloat or paid licenses.
 
@@ -32,6 +32,7 @@ A fast, lightweight cross-platform desktop media player (**Windows**, **Linux**,
 Don't want to install Python or any dependencies? Download the self-contained **portable `.zip`** for your OS directly from **[GitHub Releases](https://github.com/trollsama/SmoothVideo/releases/latest)**:
 
 - **Windows (`SmoothVideo-Windows-x64.zip`)**: Unzip anywhere and double-click **`SmoothVideo.exe`** (`libmpv-2.dll`, Python, PyQt6, and GLSL shaders are all built in).
+- **Android (`SmoothVideo-Android-arm64.apk`)**: Install directly on any ARM64 Android 8.0+ phone or tablet—includes zero-copy `MediaCodec` hardware decode, **90Hz/120Hz/144Hz OLED VSync unlocking**, **Qualcomm Snapdragon SGSR (`1440p` / `4K`)** Adreno single-pass shaders, **Anime4K**, **FSR**, and **SVP Split-Screen Demo**.
 - **macOS (`SmoothVideo-macOS-arm64.zip`)**: Unzip and open **`SmoothVideo.app`**.
 - **Linux (`SmoothVideo-Linux-x64.zip`)**: Unzip and run **`./SmoothVideo/SmoothVideo`**.
 
