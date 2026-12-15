@@ -2,6 +2,8 @@
 
 A fast, lightweight cross-platform desktop media player (**Windows**, **Linux**, and **macOS**) built with **PyQt6** and **libmpv** (`python-mpv`). SmoothVideo interpolates 24fps/30fps video to **60fps** or your display's **native VSync refresh rate** (120Hz / 144Hz / 165Hz / 240Hz) in real time on the GPU, with independent **1440p & 4K GPU upscaling** via custom **FSR (`EASU + RCAS`)** shaders and **NVIDIA RTX Video Super Resolution (Tensor Cores)**.
 
+> **Note / Built with Antigravity:** Every line of code and GLSL shader in this repository was built using **[Google Antigravity](https://antigravity.google)**. I'm an enthusiast—not a professional software developer—who simply wanted a minimal, free, open-source 60fps / high-refresh media player alternative in the spirit of SVP (SmoothVideo Project) without heavy bloat or paid licenses.
+
 ---
 
 ## Features
