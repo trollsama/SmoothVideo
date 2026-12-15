@@ -77,6 +77,7 @@ class MpvPlayerController(context: Context) {
     private val appContext = context.applicationContext
     private val shadersDir: File = ShaderAssets.extractAll(appContext)
     private val mpv: MPVLib = MPVLib.create(appContext)
+        ?: throw IllegalStateException("Failed to create native libmpv instance")
     private var surfaceAttached = false
     private var destroyed = false
 
