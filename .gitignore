@@ -1,8 +1,9 @@
 # Local test media
 sample.mp4
 
-# Unpacked Windows DLL (libmpv-2.dll.zip is bundled in git under 50 MB and auto-extracted)
+# Unpacked Windows DLL & optional on-demand RTX AI TensorRT add-on pack
 libmpv-2.dll
+rtx_ai_pack/
 
 # Python bytecode & virtual environments
 __pycache__/

@@ -1,6 +1,6 @@
 # SmoothVideo
 
-A fast, lightweight cross-platform media player (**Windows**, **Linux**, **macOS**, and **Android**) built with **libmpv** (`PyQt6` on desktop, `Kotlin + Jetpack Compose` on Android). SmoothVideo interpolates 24fps/30fps video to **60fps** or your display's **native VSync refresh rate** (90Hz / 120Hz / 144Hz / 165Hz / 240Hz) in real time on the GPU, with independent **1440p & 4K GPU upscaling** via **Qualcomm Snapdragon SGSR**, **FSR (`EASU + RCAS`)**, **Anime4K**, and **NVIDIA RTX Video Super Resolution (Tensor Cores)**.
+A fast, lightweight cross-platform media player (**Windows**, **Linux**, **macOS**, and **Android**) built with **libmpv** (`PyQt6` on desktop, `Kotlin + Jetpack Compose` on Android). SmoothVideo interpolates 24fps/30fps video to **60fps** or your display's **native VSync refresh rate** (90Hz / 120Hz / 144Hz / 165Hz / 240Hz) in real time on the GPU—including **true AI optical-flow frame generation via RIFE v4 + NVIDIA TensorRT-RTX (`FP16` Tensor Cores)**—with independent **1440p & 4K GPU upscaling** via **Qualcomm Snapdragon SGSR**, **FSR (`EASU + RCAS`)**, **Anime4K**, and **NVIDIA RTX Video Super Resolution (Tensor Cores)**.
 
 > **Note / Built with Antigravity:** Every line of code and GLSL shader in this repository was built using **[Google Antigravity](https://antigravity.google)**. I'm an enthusiast—not a professional software developer—who simply wanted a minimal, free, open-source 60fps / high-refresh media player alternative in the spirit of SVP (SmoothVideo Project) without heavy bloat or paid licenses.
 
@@ -12,6 +12,7 @@ A fast, lightweight cross-platform media player (**Windows**, **Linux**, **macOS
   - **OFF**: Native source cadence synced to audio (`video-sync=audio`).
   - **60fps (`Crisp` / `Balanced` / `Fluid`)**: Fast non-AI GPU temporal interpolation targeting 60fps with selectable temporal kernels (`oversample`, `mitchell`, `linear`).
   - **VSync Native Hz (`Crisp` / `Balanced` / `Fluid`)**: Locks temporal GPU interpolation 1:1 to your active display's hardware VSync clock (e.g., 120Hz, 144Hz, 165Hz, 240Hz) with zero VSync jitter and selectable smoothness profiles.
+  - **60fps / 2x FPS • AI RIFE (`NVIDIA TensorRT-RTX FP16`)**: True neural optical-flow frame synthesis (`RIFE v4.25 Lite` on RTX FP16 Tensor Cores, including `5:2` `24fps -> 60fps` and `2x` `30fps -> 60fps` cadences). Delivered as a lightweight **1-click on-demand ~106 MB add-on** directly inside the player so the base portable download stays ~84 MB with zero Python or CUDA Toolkit installation required.
 - **Independent Real-Time 1440p & 4K GPU Upscaling**:
   - **1440p / 4K FSR (`EASU + RCAS`)**: Self-contained two-pass GLSL shaders (12-tap edge-adaptive directional upsampling + contrast-adaptive anti-ringing sharpening) across all GPUs on Windows, Linux, and macOS.
   - **1440p / 4K Anime4K (`Line Restore + Directional Upscale`)**: Multi-pass Sobel gradient line-thinning, halo deblurring, and cel-shaded bilateral polish specifically tuned for 2D animation & anime across all GPUs.
@@ -89,6 +90,9 @@ smoothvideo path/to/video.mkv --interp vsync --upscale fsr_4k --stats
 
 # On Windows with an NVIDIA RTX GPU (Tensor Core RTX Video Super Resolution)
 smoothvideo path/to/video.mp4 --interp vsync --upscale rtx_4k --stats
+
+# Real-time AI RIFE optical-flow frame generation on NVIDIA RTX Tensor Cores (Windows)
+smoothvideo path/to/video.mkv --interp rife_60fps --upscale fsr_1440p --stats
 ```
 
 ### CLI Options
@@ -96,7 +100,8 @@ smoothvideo path/to/video.mp4 --interp vsync --upscale rtx_4k --stats
 | Flag | Values | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `file` | path | *(none)* | Optional local video file (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`) |
-| `--interp` | `off`, `60fps_crisp`, `60fps_balanced`, `60fps_fluid`, `vsync_crisp`, `vsync_balanced`, `vsync_fluid` | `60fps_crisp` | Initial GPU frame interpolation & smoothness profile |
+| `--interp` | `off`, `60fps_crisp`, `60fps_balanced`, `60fps_fluid`, `vsync_crisp`, `vsync_balanced`, `vsync_fluid`, `rife_60fps`, `rife_2x` | `60fps_crisp` | Initial GPU frame interpolation preset (`rife_*` uses TensorRT-RTX FP16 on Windows RTX GPUs) |
+| `--install-ai-pack` | *(flag)* | `False` | Download & install the optional ~106 MB Windows NVIDIA RTX AI RIFE TensorRT-RTX add-on |
 | `--no-interp` | *(flag)* | `False` | Shortcut to start with frame interpolation turned `OFF` |
 | `--upscale` | `off`, `fsr_1440p`, `fsr_4k`, `anime4k_1440p`, `anime4k_4k`, `rtx_1440p`, `rtx_4k` | `off` | Initial GPU upscaling mode (`rtx_*` on Windows NVIDIA RTX GPUs) |
 | `--rtx-hdr` | *(flag)* | `False` | Enable NVIDIA RTX Video HDR (`SDR -> 10-bit HDR10 PQ`) on startup |

@@ -15,15 +15,27 @@ from smoothvideo.platform_gpu import (
     platform_fonts,
     supports_rtx_tensor_vsr,
 )
+from smoothvideo.rtx_ai_pack import (
+    APPROX_DOWNLOAD_MB,
+    bootstrap_rtx_ai_environment,
+    build_rife_engine,
+    generate_rife_vpy_script,
+    get_rife_engine_path,
+    get_rtx_ai_pack_dir,
+    has_cached_rife_engine,
+    install_rtx_ai_pack,
+    is_rtx_ai_installed,
+)
 
 prepare_qt_platform_env()
 mpv = import_mpv()
 
-from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal  # noqa: E402
+from PyQt6.QtCore import QEvent, QObject, Qt, QThread, QTimer, pyqtSignal  # noqa: E402
 from PyQt6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence, QMouseEvent  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -31,6 +43,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
     QListView,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QSizePolicy,
     QSlider,
@@ -175,13 +188,130 @@ class MpvEventBridge(QObject):
         super().__init__(parent)
 
 
+class RtxAiInstallWorker(QThread):
+    """Background downloader & extractor for the optional NVIDIA RTX AI TensorRT-RTX add-on."""
+
+    progressChanged = pyqtSignal(str, int, int)
+    installFinished = pyqtSignal(bool, str)
+
+    def run(self) -> None:
+        try:
+            pack_path = install_rtx_ai_pack(
+                progress_cb=lambda stage, cur, tot: self.progressChanged.emit(stage, cur, tot)
+            )
+            self.installFinished.emit(True, str(pack_path))
+        except Exception as exc:
+            self.installFinished.emit(False, str(exc))
+
+
+class RtxAiInstallDialog(QDialog):
+    """Modal progress dialog for downloading the on-demand RTX AI Frame Gen Pack."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Installing NVIDIA RTX AI Frame Gen Add-on")
+        self.setModal(True)
+        self.setFixedSize(480, 178)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
+        self.error_message: str = ""
+
+        self.setStyleSheet(
+            """
+            QDialog {
+                background-color: #0F172A;
+                color: #F1F5F9;
+            }
+            QLabel {
+                color: #E2E8F0;
+                font-size: 13px;
+            }
+            QProgressBar {
+                background-color: #1E293B;
+                border: 1px solid #334155;
+                border-radius: 6px;
+                text-align: center;
+                color: #FFFFFF;
+                font-weight: 600;
+                height: 22px;
+            }
+            QProgressBar::chunk {
+                background-color: #0EA5E9;
+                border-radius: 5px;
+            }
+            """
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+
+        title = QLabel("<b>Setting up TensorRT-RTX 1.4 + RIFE v4 FP16 Optical Flow</b>", self)
+        self.lbl_stage = QLabel("Connecting to download servers...", self)
+        self.lbl_bytes = QLabel(f"0.0 / ~{APPROX_DOWNLOAD_MB} MB", self)
+        self.lbl_bytes.setStyleSheet("color: #94A3B8; font-size: 12px;")
+
+        self.progress_bar = QProgressBar(self)
+        self.progress_bar.setRange(0, 1000)
+        self.progress_bar.setValue(0)
+
+        layout.addWidget(title)
+        layout.addWidget(self.lbl_stage)
+        layout.addWidget(self.progress_bar)
+        layout.addWidget(self.lbl_bytes)
+
+        self._worker = RtxAiInstallWorker(self)
+        self._worker.progressChanged.connect(self._on_progress)
+        self._worker.installFinished.connect(self._on_finished)
+        self._worker.start()
+
+    def _on_progress(self, stage: str, current_bytes: int, total_bytes: int) -> None:
+        self.lbl_stage.setText(stage)
+        cur_mb = current_bytes / (1024 * 1024)
+        tot_mb = max(cur_mb, total_bytes / (1024 * 1024))
+        self.lbl_bytes.setText(f"{cur_mb:.1f} / {tot_mb:.1f} MB")
+        if total_bytes > 0:
+            self.progress_bar.setValue(min(1000, int(1000 * current_bytes / total_bytes)))
+
+    def _on_finished(self, ok: bool, info: str) -> None:
+        if ok:
+            self.progress_bar.setValue(1000)
+            self.accept()
+        else:
+            self.error_message = info
+            self.reject()
+
+    def closeEvent(self, event) -> None:
+        if self._worker.isRunning():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+
+class RifeEngineBuildWorker(QThread):
+    """Non-blocking background TensorRT-RTX FP16 `.engine` compiler for a new video resolution."""
+
+    engineFinished = pyqtSignal(int, int, bool, str)
+
+    def __init__(self, width: int, height: int, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.width = width
+        self.height = height
+
+    def run(self) -> None:
+        try:
+            eng = build_rife_engine(self.width, self.height)
+            self.engineFinished.emit(self.width, self.height, True, str(eng))
+        except Exception as exc:
+            self.engineFinished.emit(self.width, self.height, False, str(exc))
+
+
 class SmoothVideoPlayer(QMainWindow):
     """Cross-platform desktop media player with SVP-style GPU motion, upscaling, RTX HDR & split demo."""
 
     TARGET_FPS = 60
 
     # Motion Smoothness Profiles: (mode_id, target_kind, tscale_kernel, short_profile_label)
-    INTERP_PRESETS: tuple[tuple[str, str, str, str], ...] = (
+    BASE_INTERP_PRESETS: tuple[tuple[str, str, str, str], ...] = (
         ("off", "off", "oversample", "OFF"),
         ("60fps_crisp", "60fps", "oversample", "Crisp"),
         ("60fps_balanced", "60fps", "mitchell", "Balanced"),
@@ -190,10 +320,20 @@ class SmoothVideoPlayer(QMainWindow):
         ("vsync_balanced", "vsync", "mitchell", "Balanced"),
         ("vsync_fluid", "vsync", "linear", "Fluid"),
     )
-    INTERP_MODES: tuple[str, ...] = tuple(p[0] for p in INTERP_PRESETS)
+    RTX_AI_INTERP_PRESETS: tuple[tuple[str, str, str, str], ...] = (
+        ("rife_60fps", "rife", "rife_v4.25_lite", "60fps AI RIFE"),
+        ("rife_2x", "rife", "rife_v4.25_lite", "2x AI RIFE"),
+    )
+    INTERP_PRESETS: tuple[tuple[str, str, str, str], ...] = BASE_INTERP_PRESETS
+    INTERP_MODES: tuple[str, ...] = tuple(p[0] for p in BASE_INTERP_PRESETS)
+    RTX_AI_INTERP_MODES: tuple[str, ...] = tuple(p[0] for p in RTX_AI_INTERP_PRESETS)
     INTERP_ALIASES = {
         "60fps": "60fps_crisp",
         "vsync": "vsync_crisp",
+        "rife": "rife_60fps",
+        "ai": "rife_60fps",
+        "ai_60fps": "rife_60fps",
+        "ai_2x": "rife_2x",
     }
 
     BASE_UPSCALE_MODES = (
@@ -241,22 +381,42 @@ class SmoothVideoPlayer(QMainWindow):
         self._ui_font_stack, self._osd_sans_font, self._osd_mono_font = platform_fonts()
         self._gpu_api_label = gpu_api_display_name()
         self._rtx_supported = supports_rtx_tensor_vsr()
+        self.INTERP_PRESETS = (
+            self.BASE_INTERP_PRESETS + self.RTX_AI_INTERP_PRESETS
+            if self._rtx_supported
+            else self.BASE_INTERP_PRESETS
+        )
+        self.INTERP_MODES = tuple(p[0] for p in self.INTERP_PRESETS)
         self.UPSCALE_MODES: tuple[str, ...] = (
             self.BASE_UPSCALE_MODES + self.RTX_UPSCALE_MODES
             if self._rtx_supported
             else self.BASE_UPSCALE_MODES
         )
 
+        if self._rtx_supported and is_rtx_ai_installed():
+            bootstrap_rtx_ai_environment()
+
         norm_interp = self.INTERP_ALIASES.get(start_interp.lower(), start_interp.lower())
+        if norm_interp in self.RTX_AI_INTERP_MODES and not self._rtx_supported:
+            norm_interp = "60fps_crisp"
         norm_up = self.UPSCALE_ALIASES.get(start_upscale.lower(), start_upscale.lower())
         if norm_up in self.RTX_UPSCALE_MODES and not self._rtx_supported:
             norm_up = "fsr_1440p" if "1440" in norm_up else "fsr_4k"
+
+        self._pending_startup_ai_interp: str | None = None
+        if norm_interp in self.RTX_AI_INTERP_MODES and not is_rtx_ai_installed():
+            self._pending_startup_ai_interp = norm_interp
+            norm_interp = "60fps_crisp"
 
         self._interp_mode = norm_interp if norm_interp in self.INTERP_MODES else "60fps_crisp"
         self._upscale_mode = norm_up if norm_up in self.UPSCALE_MODES else "off"
         self._rtx_hdr_enabled = bool(start_rtx_hdr and self._rtx_supported)
         self._demo_enabled = bool(start_demo)
-        self._applied_d3d11_vf: str = ""
+        self._applied_vf: str = ""
+        self._active_hwdec_pref: str = "auto-safe"
+        self._building_engine_res: tuple[int, int] | None = None
+        self._engine_worker: RifeEngineBuildWorker | None = None
+        self._failed_engine_res: set[tuple[int, int]] = set()
         self._rtx_vsr_confirmed: bool = False
         self._rtx_hdr_confirmed: bool = False
         self._stats_enabled = start_stats
@@ -303,6 +463,10 @@ class SmoothVideoPlayer(QMainWindow):
 
         if initial_file is not None:
             QTimer.singleShot(50, lambda: self.load_file(initial_file))
+        if self._pending_startup_ai_interp is not None:
+            req = self._pending_startup_ai_interp
+            self._pending_startup_ai_interp = None
+            QTimer.singleShot(150, lambda: self.set_interp_mode(req))
 
     # ------------------------------------------------------------------
     # UI Construction
@@ -413,13 +577,22 @@ class SmoothVideoPlayer(QMainWindow):
         self.combo_interp.addItem(f"Interp: VSync ({screen_hz:.0f}Hz) • Crisp", "vsync_crisp")
         self.combo_interp.addItem(f"Interp: VSync ({screen_hz:.0f}Hz) • Balanced", "vsync_balanced")
         self.combo_interp.addItem(f"Interp: VSync ({screen_hz:.0f}Hz) • Fluid", "vsync_fluid")
+        if self._rtx_supported:
+            self.combo_interp.addItem("Interp: 60fps • AI RIFE (TensorRT)", "rife_60fps")
+            self.combo_interp.addItem("Interp: 2x FPS • AI RIFE (TensorRT)", "rife_2x")
         self.combo_interp.setCurrentIndex(self.INTERP_MODES.index(self._interp_mode))
+        ai_tip = (
+            "\n• AI RIFE (TensorRT): True neural optical-flow frame generation on NVIDIA RTX FP16 Tensor Cores"
+            if self._rtx_supported
+            else ""
+        )
         self.combo_interp.setToolTip(
             "Select GPU frame interpolation & motion smoothness kernel:\n"
             "• Crisp (oversample): Sharpest frames, minimal soap-opera artifacting\n"
             "• Balanced (mitchell): Smooth natural film motion\n"
-            "• Fluid (linear): Maximum continuous motion blend\n"
-            "(Shortcut: I)"
+            "• Fluid (linear): Maximum continuous motion blend"
+            + ai_tip
+            + "\n(Shortcut: I)"
         )
         self.combo_interp.currentIndexChanged.connect(self._on_interp_combo_changed)
 
@@ -650,7 +823,11 @@ class SmoothVideoPlayer(QMainWindow):
 
     def _update_interp_combo_style(self) -> None:
         _, kind, _, _ = self._interp_preset_info()
-        if kind == "60fps":
+        if kind == "rife":
+            self.combo_interp.setStyleSheet(
+                self._combo_stylesheet("#0E7490", "#22D3EE", "#155E75", "#67E8F9", "#FFFFFF", 700)
+            )
+        elif kind == "60fps":
             self.combo_interp.setStyleSheet(
                 self._combo_stylesheet("#059669", "#34D399", "#047857", "#6EE7B7", "#FFFFFF", 700)
             )
@@ -861,7 +1038,8 @@ class SmoothVideoPlayer(QMainWindow):
         self._current_file = resolved
         self._has_media = True
         self._duration = 0.0
-        self._applied_d3d11_vf = ""
+        self._applied_vf = ""
+        self._failed_engine_res.clear()
         self._rtx_vsr_confirmed = False
         self._rtx_hdr_confirmed = False
         self.seek_slider.setEnabled(True)
@@ -949,8 +1127,13 @@ class SmoothVideoPlayer(QMainWindow):
     # ------------------------------------------------------------------
     # Independent Motion Profiles, Upscalers, RTX HDR & SVP Split Demo
     # ------------------------------------------------------------------
+    def _is_ai_rife_active(self) -> bool:
+        return self._interp_mode in self.RTX_AI_INTERP_MODES
+
     def _format_interp_short_label(self) -> str:
         _, kind, _, prof = self._interp_preset_info()
+        if kind == "rife":
+            return "60fps AI RIFE" if self._interp_mode == "rife_60fps" else "2x AI RIFE"
         if kind == "60fps":
             return f"60fps ({prof})"
         if kind == "vsync":
@@ -989,15 +1172,109 @@ class SmoothVideoPlayer(QMainWindow):
         except Exception:
             return False
 
-    def _sync_d3d11vpp_filter(self) -> None:
-        """Apply or clear NVIDIA d3d11vpp filter combining RTX Tensor VSR and/or RTX Video HDR."""
+    def _set_engine_compile_banner(self, text: str | None) -> None:
+        if not text:
+            try:
+                self.player.command("osd-overlay", 4, "none", "", 1280, 720, 0, False, False)
+            except Exception:
+                pass
+            return
+
+        safe = text.replace("{", "(").replace("}", ")")
+        ass = (
+            rf"{{\an8\pos(640,54)\fn{self._osd_sans_font}\fs19\b1\bord2.5\shad1"
+            r"\1c&HF9E867&\3c&H18120A&\4c&H000000&}" + safe
+        )
+        try:
+            self.player.command("osd-overlay", 4, "ass-events", ass, 1280, 720, 0, False, False)
+        except Exception:
+            pass
+
+    def _start_background_engine_build(self, width: int, height: int) -> None:
+        res = (width, height)
+        if self._building_engine_res == res or res in self._failed_engine_res:
+            return
+        if self._engine_worker is not None and self._engine_worker.isRunning():
+            return
+
+        self._building_engine_res = res
+        self._set_engine_compile_banner(
+            f"Compiling TensorRT-RTX FP16 AI Engine for {width}x{height} (~4s one-time cache)..."
+        )
+        worker = RifeEngineBuildWorker(width, height, self)
+        worker.engineFinished.connect(self._on_rife_engine_finished)
+        self._engine_worker = worker
+        worker.start()
+
+    def _on_rife_engine_finished(self, width: int, height: int, ok: bool, info: str) -> None:
+        self._building_engine_res = None
+        self._engine_worker = None
+        self._set_engine_compile_banner(None)
+        if ok:
+            self._sync_video_filters()
+            if self._is_ai_rife_active():
+                self._show_toast_overlay(
+                    f"AI RIFE TensorRT Active  •  {width}x{height} FP16 Engine Ready",
+                    duration_ms=2600,
+                )
+        else:
+            self._failed_engine_res.add((width, height))
+            self._show_toast_overlay(f"AI RIFE TensorRT Build Failed: {info}", duration_ms=3600)
+        self._refresh_stats_overlay()
+
+    def _sync_video_filters(self) -> None:
+        """Synchronize libmpv `vf` for either AI RIFE (VapourSynth TensorRT-RTX) or NVIDIA d3d11vpp."""
+        if self._is_ai_rife_active():
+            if not is_rtx_ai_installed() or not bootstrap_rtx_ai_environment():
+                return
+
+            src_w, src_h = self._raw_source_dimensions()
+            hwdec = str(self.player.hwdec_current or "")
+            if src_w <= 0 or src_h <= 0 or hwdec in ("", "None"):
+                return
+
+            if not has_cached_rife_engine(src_w, src_h):
+                if self._applied_vf != "":
+                    self.player.vf = ""
+                    self._applied_vf = ""
+                self._start_background_engine_build(src_w, src_h)
+                return
+
+            self._set_engine_compile_banner(None)
+            engine_path = get_rife_engine_path(src_w, src_h)
+            vpy_path = generate_rife_vpy_script(self._interp_mode, engine_path)
+            vpy_posix = vpy_path.as_posix()
+            vs_part = f'vapoursynth=file="{vpy_posix}":buffered-frames=8:concurrent-frames=6'
+
+            vparams = self.player.video_params or {}
+            pixfmt = str(vparams.get("pixelformat") or "")
+            hw_pixfmt = str(vparams.get("hw-pixelformat") or "nv12")
+            if pixfmt == "d3d11" or (hwdec not in ("no", "") and not hwdec.endswith("-copy")):
+                dl_fmt = "p010le" if "p010" in hw_pixfmt else "nv12"
+                desired_vf = f"lavfi=[hwdownload,format={dl_fmt}],{vs_part}"
+            else:
+                desired_vf = vs_part
+
+            if desired_vf != self._applied_vf:
+                self._rtx_vsr_confirmed = False
+                self._rtx_hdr_confirmed = False
+                self.player.vf = desired_vf
+                self._applied_vf = desired_vf
+            return
+
+        # Non-AI mode: clear any active VapourSynth filter first so zero-copy d3d11vpp can engage
+        self._set_engine_compile_banner(None)
+        if "vapoursynth=" in self._applied_vf:
+            self.player.vf = ""
+            self._applied_vf = ""
+
         wants_vsr = self._rtx_supported and self._upscale_mode in ("rtx_1440p", "rtx_4k")
         wants_hdr = self._rtx_supported and self._rtx_hdr_enabled
 
         if not wants_vsr and not wants_hdr:
-            if self._applied_d3d11_vf != "":
+            if self._applied_vf != "":
                 self.player.vf = ""
-                self._applied_d3d11_vf = ""
+                self._applied_vf = ""
                 self._rtx_vsr_confirmed = False
                 self._rtx_hdr_confirmed = False
             return
@@ -1007,7 +1284,7 @@ class SmoothVideoPlayer(QMainWindow):
         if src_w <= 0 or hwdec in ("", "None"):
             return
 
-        if hwdec == "no":
+        if hwdec in ("no", "d3d11va-copy"):
             desired_vf = ""
         else:
             parts: list[str] = []
@@ -1022,11 +1299,13 @@ class SmoothVideoPlayer(QMainWindow):
 
             desired_vf = f"d3d11vpp={':'.join(parts)}" if parts else ""
 
-        if desired_vf != self._applied_d3d11_vf:
+        if desired_vf != self._applied_vf:
             self._rtx_vsr_confirmed = False
             self._rtx_hdr_confirmed = False
             self.player.vf = desired_vf
-            self._applied_d3d11_vf = desired_vf
+            self._applied_vf = desired_vf
+
+    _sync_d3d11vpp_filter = _sync_video_filters
 
     def _active_upscale_glsl_path(self) -> Path | None:
         mapping = {
@@ -1035,6 +1314,11 @@ class SmoothVideoPlayer(QMainWindow):
             "anime4k_1440p": self.SHADER_ANIME4K_1440P,
             "anime4k_4k": self.SHADER_ANIME4K_4K,
         }
+        if self._is_ai_rife_active():
+            # When AI RIFE (d3d11va-copy + VapourSynth) is active, seamlessly run 1440p/4K FSR
+            # GLSL upscaling in vo=gpu-next if RTX Tensor VSR was selected.
+            mapping["rtx_1440p"] = self.SHADER_FSR_1440P
+            mapping["rtx_4k"] = self.SHADER_FSR_4K
         return mapping.get(self._upscale_mode)
 
     def _rebuild_glsl_shader_chain(self) -> None:
@@ -1083,13 +1367,63 @@ class SmoothVideoPlayer(QMainWindow):
         next_mode = self.INTERP_MODES[(idx + 1) % len(self.INTERP_MODES)]
         self.set_interp_mode(next_mode)
 
+    def _prompt_install_rtx_ai_pack(self) -> bool:
+        """Ask the user to download the optional RTX AI Frame Gen Pack (~106 MB) if not yet installed."""
+        prev_idx = self.INTERP_MODES.index(self._interp_mode)
+        if self.combo_interp.currentIndex() != prev_idx:
+            self.combo_interp.blockSignals(True)
+            self.combo_interp.setCurrentIndex(prev_idx)
+            self.combo_interp.blockSignals(False)
+
+        dest_dir = get_rtx_ai_pack_dir()
+        box = QMessageBox(self)
+        box.setWindowTitle("Install NVIDIA RTX AI Frame Gen Add-on?")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText("<b>Download the NVIDIA RTX AI Frame Gen Pack (~106 MB)?</b>")
+        box.setInformativeText(
+            "To keep the core SmoothVideo player lightweight, real-time AI optical-flow frame "
+            "generation (<b>RIFE v4.25 Lite FP16 + NVIDIA TensorRT-RTX 1.4 + VapourSynth R74</b>) "
+            "is downloaded once on demand.\n\n"
+            f"Install location:\n{dest_dir}\n\n"
+            "No system Python or CUDA Toolkit installation is required."
+        )
+        btn_install = box.addButton(
+            f"Download && Enable (~{APPROX_DOWNLOAD_MB} MB)",
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() != btn_install:
+            return False
+
+        dlg = RtxAiInstallDialog(self)
+        if dlg.exec() == int(QDialog.DialogCode.Accepted):
+            return True
+
+        err_detail = dlg.error_message or "Unknown download error."
+        QMessageBox.warning(
+            self,
+            "RTX AI Pack Installation Failed",
+            f"Could not finish installing the RTX AI Frame Gen Pack:\n\n{err_detail}",
+        )
+        return False
+
     def set_interp_mode(self, mode: str, show_toast: bool = True) -> None:
-        """Set frame interpolation & tscale smoothness profile without altering upscaling or HDR."""
+        """Set frame interpolation (Shader tscale or AI RIFE TensorRT) without altering upscaling."""
         normalized = self.INTERP_ALIASES.get(mode.lower(), mode.lower())
+        if normalized in self.RTX_AI_INTERP_MODES and not self._rtx_supported:
+            normalized = "60fps_crisp"
         if normalized not in self.INTERP_MODES:
             raise ValueError(f"Unsupported interpolation mode: {mode}")
 
+        if normalized in self.RTX_AI_INTERP_MODES and not is_rtx_ai_installed():
+            if not self._prompt_install_rtx_ai_pack():
+                return
+
+        was_ai = self._is_ai_rife_active()
         self._interp_mode = normalized
+        is_ai = self._is_ai_rife_active()
+
         target_idx = self.INTERP_MODES.index(normalized)
         if self.combo_interp.currentIndex() != target_idx:
             self.combo_interp.blockSignals(True)
@@ -1099,13 +1433,22 @@ class SmoothVideoPlayer(QMainWindow):
         _, kind, tscale_kernel, prof_name = self._interp_preset_info(normalized)
         up_short = self._format_upscale_short_label()
 
-        if kind == "60fps":
+        if kind == "rife":
+            self.player.interpolation = "no"
+            self.player.video_sync = "audio"
+            self.player.display_fps_override = 0
+            self._sync_video_filters()
+            rife_desc = "60fps AI Optical Flow" if normalized == "rife_60fps" else "2x FPS AI Optical Flow"
+            toast_msg = f"Interpolation: {rife_desc} [TensorRT-RTX FP16]  •  Upscale: {up_short}"
+        elif kind == "60fps":
+            self._sync_video_filters()
             self.player.display_fps_override = self.TARGET_FPS
             self.player.video_sync = "display-resample"
             self.player.tscale = tscale_kernel
             self.player.interpolation = "yes"
             toast_msg = f"Interpolation: 60fps • {prof_name} (tscale={tscale_kernel})  •  Upscale: {up_short}"
         elif kind == "vsync":
+            self._sync_video_filters()
             self.player.display_fps_override = 0
             self.player.video_sync = "display-resample"
             self.player.tscale = tscale_kernel
@@ -1113,10 +1456,14 @@ class SmoothVideoPlayer(QMainWindow):
             hz = self._detect_screen_hz()
             toast_msg = f"Interpolation: VSync {hz:.0f}Hz • {prof_name} (tscale={tscale_kernel})  •  Upscale: {up_short}"
         else:
+            self._sync_video_filters()
             self.player.interpolation = "no"
             self.player.video_sync = "audio"
             self.player.display_fps_override = 0
             toast_msg = f"Interpolation: OFF [Native FPS]  •  Upscale: {up_short}"
+
+        if was_ai != is_ai:
+            self._rebuild_glsl_shader_chain()
 
         self._update_interp_combo_style()
         if show_toast:
@@ -1275,7 +1622,21 @@ class SmoothVideoPlayer(QMainWindow):
         vcodec = str(self.player.video_format or "—").upper()
 
         _, kind, _, prof_name = self._interp_preset_info()
-        if kind == "60fps" and interp_on:
+        if kind == "rife":
+            rife_tag = "60FPS" if self._interp_mode == "rife_60fps" else "2X"
+            if self._building_engine_res is not None:
+                bw, bh = self._building_engine_res
+                fps_badge = r"{\1c&H67E8F9&\b1}" + f"AI RIFE {rife_tag} (BUILDING TRT...)" + r"{\b0}"
+                out_fps_line = f"Compiling {bw}x{bh} FP16 TensorRT-RTX Engine..."
+            else:
+                live_ai_fps = vf_fps if vf_fps > 0 else src_fps
+                fps_badge = r"{\1c&HEEF322&\b1}" + f"AI RIFE {rife_tag} [TENSORRT FP16]" + r"{\b0}"
+                out_fps_line = (
+                    f"{live_ai_fps:.2f} FPS  (RIFE v4.25 Lite • TensorRT-RTX FP16)"
+                    if live_ai_fps > 0
+                    else "Ready  (RIFE v4.25 Lite • TensorRT-RTX FP16)"
+                )
+        elif kind == "60fps" and interp_on:
             target_out_fps = disp_fps if disp_fps > 0 else float(self.TARGET_FPS)
             fps_badge = r"{\1c&H99D334&\b1}" + f"INTERP: 60FPS ({prof_name.upper()})" + r"{\b0}"
             out_fps_line = f"{target_out_fps:.2f} FPS  ({prof_name} • tscale={tscale})"
@@ -1314,15 +1675,25 @@ class SmoothVideoPlayer(QMainWindow):
             ms_tag = f" • {upscale_ms:.2f} ms" if upscale_ms > 0 else ""
             upscale_line = r"{\1c&HF979E8&}" + f"4K Anime4K  (3840x2160 LineRestore{ms_tag})"
         elif self._upscale_mode == "rtx_1440p":
-            up_badge = r"{\1c&H35E6A3&\b1}1440P RTX TENSOR{\b0}"
-            state_tag = "Tensor Active" if self._rtx_vsr_confirmed else "d3d11vpp"
-            res_map = f"{width}x{height} -> {out_w}x{out_h}" if width and out_w else "2560x1440"
-            upscale_line = r"{\1c&H35E6A3&}" + f"RTX VSR 1440p [{state_tag}] ({res_map})"
+            if self._is_ai_rife_active():
+                up_badge = r"{\1c&HFAB5A7&\b1}1440P FSR [AI COMPAT]{\b0}"
+                ms_tag = f" • {upscale_ms:.2f} ms" if upscale_ms > 0 else ""
+                upscale_line = r"{\1c&HFAB5A7&}" + f"1440p FSR [AI RIFE compat] (2560x1440{ms_tag})"
+            else:
+                up_badge = r"{\1c&H35E6A3&\b1}1440P RTX TENSOR{\b0}"
+                state_tag = "Tensor Active" if self._rtx_vsr_confirmed else "d3d11vpp"
+                res_map = f"{width}x{height} -> {out_w}x{out_h}" if width and out_w else "2560x1440"
+                upscale_line = r"{\1c&H35E6A3&}" + f"RTX VSR 1440p [{state_tag}] ({res_map})"
         elif self._upscale_mode == "rtx_4k":
-            up_badge = r"{\1c&H80DE4A&\b1}4K RTX TENSOR{\b0}"
-            state_tag = "Tensor Active" if self._rtx_vsr_confirmed else "d3d11vpp"
-            res_map = f"{width}x{height} -> {out_w}x{out_h}" if width and out_w else "3840x2160"
-            upscale_line = r"{\1c&H80DE4A&}" + f"RTX VSR 4K [{state_tag}] ({res_map})"
+            if self._is_ai_rife_active():
+                up_badge = r"{\1c&H24BFFB&\b1}4K FSR [AI COMPAT]{\b0}"
+                ms_tag = f" • {upscale_ms:.2f} ms" if upscale_ms > 0 else ""
+                upscale_line = r"{\1c&H24BFFB&}" + f"4K FSR [AI RIFE compat] (3840x2160{ms_tag})"
+            else:
+                up_badge = r"{\1c&H80DE4A&\b1}4K RTX TENSOR{\b0}"
+                state_tag = "Tensor Active" if self._rtx_vsr_confirmed else "d3d11vpp"
+                res_map = f"{width}x{height} -> {out_w}x{out_h}" if width and out_w else "3840x2160"
+                upscale_line = r"{\1c&H80DE4A&}" + f"RTX VSR 4K [{state_tag}] ({res_map})"
         else:
             up_badge = r"{\1c&HB8A394&\b1}UPSCALE: OFF{\b0}"
             upscale_line = r"{\1c&HFCFAF8&}OFF  (Native Resolution)"
@@ -1403,8 +1774,13 @@ class SmoothVideoPlayer(QMainWindow):
         if self.btn_play.text() != expected_btn:
             self.btn_play.setText(expected_btn)
 
-        if self._upscale_mode in ("rtx_1440p", "rtx_4k") or self._rtx_hdr_enabled:
-            self._sync_d3d11vpp_filter()
+        if (
+            self._is_ai_rife_active()
+            or self._upscale_mode in ("rtx_1440p", "rtx_4k")
+            or self._rtx_hdr_enabled
+            or self._applied_vf != ""
+        ):
+            self._sync_video_filters()
 
         live_hz = self._detect_screen_hz()
         for idx, prof_label in ((4, "Crisp"), (5, "Balanced"), (6, "Fluid")):
@@ -1414,7 +1790,16 @@ class SmoothVideoPlayer(QMainWindow):
 
         if self._current_file and src_fps > 0:
             _, kind, _, prof = self._interp_preset_info()
-            if kind == "60fps":
+            if kind == "rife":
+                vf_live = float(self.player.estimated_vf_fps or 0.0)
+                if self._building_engine_res is not None:
+                    mode_tag = f"{src_fps:.2f}fps -> Building TensorRT AI..."
+                elif vf_live > src_fps + 1.0:
+                    mode_tag = f"{src_fps:.2f}->{vf_live:.2f}fps AI RIFE"
+                else:
+                    target_str = "60fps" if self._interp_mode == "rife_60fps" else "2x"
+                    mode_tag = f"{src_fps:.2f}->{target_str} AI RIFE"
+            elif kind == "60fps":
                 mode_tag = f"{src_fps:.2f}->60fps {prof}"
             elif kind == "vsync":
                 est_hz = float(self.player.estimated_display_fps or 0.0)
@@ -1502,6 +1887,8 @@ class SmoothVideoPlayer(QMainWindow):
         self._stats_timer.stop()
         self._toast_clear_timer.stop()
         self._fs_hide_timer.stop()
+        if self._engine_worker is not None and self._engine_worker.isRunning():
+            self._engine_worker.wait(5000)
         try:
             self.player.terminate()
         except Exception:
@@ -1535,9 +1922,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "vsync_crisp",
             "vsync_balanced",
             "vsync_fluid",
+            "rife",
+            "rife_60fps",
+            "rife_2x",
         ],
         default="60fps_crisp",
-        help="Initial GPU frame interpolation & smoothness preset",
+        help="Initial GPU frame interpolation preset (Shader tscale or Windows NVIDIA RTX AI RIFE TensorRT)",
+    )
+    parser.add_argument(
+        "--install-ai-pack",
+        action="store_true",
+        help="Download and install the optional Windows NVIDIA RTX AI TensorRT-RTX + RIFE v4 add-on (~106 MB)",
     )
     parser.add_argument(
         "--no-interp",
@@ -1576,6 +1971,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     prepare_qt_platform_env()
     args = parse_args(sys.argv[1:] if argv is None else argv)
+
+    if args.install_ai_pack:
+        def _cli_prog(stage: str, cur: int, tot: int) -> None:
+            pct = min(100.0, 100.0 * cur / max(1, tot))
+            print(f"\r[{pct:5.1f}%] {stage:<52}", end="", flush=True)
+
+        dest = install_rtx_ai_pack(progress_cb=_cli_prog)
+        print(f"\nRTX AI Frame Gen Pack installed to: {dest}", flush=True)
+        if not args.file:
+            return 0
+
     app = QApplication(sys.argv)
     locale.setlocale(locale.LC_NUMERIC, "C")
     app.setApplicationName("SmoothVideo")

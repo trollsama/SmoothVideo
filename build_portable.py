@@ -138,6 +138,13 @@ def build() -> Path:
         "PyQt6.QtSvg",
     ]
 
+    if sys.platform == "win32":
+        # Bundle Stable ABI python3.dll (~65 KB) alongside python312.dll so optional
+        # VapourSynth R74 cp312-abi3 plugins (RTX AI RIFE add-on) load in frozen builds.
+        py3_dll = Path(sys.executable).resolve().parent / "python3.dll"
+        if py3_dll.is_file():
+            cmd.extend(["--add-binary", f"{py3_dll}{sep}."])
+
     if sys.platform == "darwin":
         cmd.extend(["--osx-bundle-identifier", "org.smoothvideo.player"])
 
