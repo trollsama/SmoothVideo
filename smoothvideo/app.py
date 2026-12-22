@@ -646,6 +646,13 @@ class SmoothVideoPlayer(QMainWindow):
         self.btn_stats.setToolTip("Toggle live on-screen FPS, Upscaler, HDR & A-V sync overlay (Shortcut: S)")
         self.btn_stats.clicked.connect(self.toggle_stats_overlay)
 
+        self.btn_export = QPushButton("Export")
+        self.btn_export.setObjectName("SecondaryButton")
+        self.btn_export.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export.setToolTip("Export the video to 60fps with optional 1440p / 4K upscaling (Ctrl+E)")
+        self.btn_export.clicked.connect(self.open_export_dialog)
+
         self.btn_fullscreen = QPushButton("Fullscreen")
         self.btn_fullscreen.setObjectName("SecondaryButton")
         self.btn_fullscreen.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -666,6 +673,7 @@ class SmoothVideoPlayer(QMainWindow):
             btn_row.addWidget(self.btn_rtx_hdr)
         btn_row.addWidget(self.btn_demo)
         btn_row.addWidget(self.btn_stats)
+        btn_row.addWidget(self.btn_export)
         btn_row.addWidget(self.btn_fullscreen)
         panel_layout.addLayout(btn_row)
 
@@ -939,6 +947,7 @@ class SmoothVideoPlayer(QMainWindow):
     def _setup_shortcuts(self) -> None:
         shortcuts = [
             ("Ctrl+O", self.open_file_dialog),
+            ("Ctrl+E", self.open_export_dialog),
             ("Space", self.toggle_play_pause),
             ("I", self.cycle_interp_mode),
             ("U", self.cycle_upscale_mode),
@@ -1056,6 +1065,40 @@ class SmoothVideoPlayer(QMainWindow):
         self._show_toast_overlay(
             f"Playing: {resolved.name}  •  Interp: {interp_label}  •  Upscale: {up_label}"
         )
+
+    def open_export_dialog(self) -> None:
+        """Open the 60fps / 1440p / 4K export dialog pre-filled from the current player settings."""
+        if self._current_file is None:
+            QMessageBox.information(self, "Export", "Open a video first, then choose Export.")
+            return
+        from smoothvideo.export_ui import ExportDialog
+
+        w, h = self._raw_source_dimensions()
+        if w <= 0 or h <= 0:
+            QMessageBox.information(self, "Export", "Video is still loading; try again in a moment.")
+            return
+
+        ai_ok = self._rtx_supported and is_rtx_ai_installed()
+        mode = self._interp_mode
+        if mode in self.RTX_AI_INTERP_MODES:
+            interp = "rife"
+        elif mode == "off":
+            interp = "rife" if ai_ok else "blend_crisp"
+        else:
+            interp = {"oversample": "blend_crisp", "mitchell": "blend_balanced", "linear": "blend_fluid"}.get(
+                self._interp_preset_info(mode)[2], "blend_crisp"
+            )
+        if interp == "rife" and not ai_ok:
+            interp = "blend_crisp"
+
+        up = self._upscale_mode
+        up = {"rtx_1440p": "fsr_1440p", "rtx_4k": "fsr_4k"}.get(up, up)
+
+        was_paused = bool(self.player.pause)
+        self.player.pause = True
+        ExportDialog(self, self._current_file, (w, h), ai_ok, interp, up).exec()
+        if not was_paused:
+            self.player.pause = False
 
     def toggle_play_pause(self) -> None:
         if not self._has_media:
@@ -1970,7 +2013,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     prepare_qt_platform_env()
-    args = parse_args(sys.argv[1:] if argv is None else argv)
+    raw_args = sys.argv[1:] if argv is None else argv
+    if raw_args and raw_args[0] == "--export-worker":
+        from smoothvideo.exporter import worker_main
+
+        return worker_main(raw_args[1:])
+    args = parse_args(raw_args)
 
     if args.install_ai_pack:
         def _cli_prog(stage: str, cur: int, tot: int) -> None:

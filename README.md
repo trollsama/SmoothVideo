@@ -18,6 +18,7 @@ A fast, lightweight cross-platform media player (**Windows**, **Linux**, **macOS
   - **1440p / 4K Anime4K (`Line Restore + Directional Upscale`)**: Multi-pass Sobel gradient line-thinning, halo deblurring, and cel-shaded bilateral polish specifically tuned for 2D animation & anime across all GPUs.
   - **1440p / 4K RTX Tensor (`NVIDIA RTX VSR`)**: Zero-copy Direct3D 11 (`d3d11vpp`) hardware Tensor-Core upscaling & compression artifact removal on Windows NVIDIA RTX GPUs.
 - **NVIDIA RTX Video HDR (`H`)**: 1-click SDR → 10-bit HDR10 (`BT.2020 PQ`) Tensor tone-expansion on Windows NVIDIA RTX GPUs (works independently with any upscaler or interpolation preset).
+- **Export to Video (`Ctrl+E`)**: Render the current file to a new MP4/MKV at **60fps** (AI RIFE TensorRT on RTX, or libplacebo smooth-blend on any GPU) with optional **1440p / 4K** upscaling (FSR, Anime4K, or Lanczos). Encodes with NVENC HEVC when available (H.264 NVENC / libx264 fallback), runs in a background worker with progress, speed, and ETA, and preserves audio (AAC). Output is SDR; subtitles are not included.
 - **SVP-Style Split-Screen Comparison (`D`)**: Live vertical Before/After split-screen demo mode (`Left: Original | Right: Enhanced`).
 - **Zero-Copy Hardware Decoding (`hwdec=auto-safe`)**:
   - **Windows**: `d3d11va` (`vo=gpu-next`, `d3d11`)
@@ -113,6 +114,7 @@ smoothvideo path/to/video.mkv --interp rife_60fps --upscale fsr_1440p --stats
 | Key | Action |
 | :--- | :--- |
 | `Ctrl + O` | Open video file |
+| `Ctrl + E` | Export video (60fps + 1440p / 4K) |
 | `Space` / Single-Click | Play / Pause |
 | `I` | Cycle FPS Interpolation & Smoothness profile |
 | `U` | Cycle GPU Upscale mode (`OFF` / `FSR` / `Anime4K` / `RTX Tensor`) |
